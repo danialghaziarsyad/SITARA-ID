@@ -1,0 +1,15 @@
+node_modules/
+.npm-cache/
+.python-deps/
+backend/*.sqlite3*
+**/__pycache__/
+.pytest_cache/
+.firebase/
+.firebase-cli-config/
+.tools/
+firebase-debug*.log
+.env.firebase
+dist/
+.env.local
+.env.*.local
+*.log

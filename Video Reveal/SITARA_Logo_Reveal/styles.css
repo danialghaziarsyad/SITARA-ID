@@ -1,0 +1,150 @@
+:root {
+  --sitara-green: #123d2c;
+  --sitara-sage: #789568;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  background: transparent;
+  color: var(--sitara-green);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  overflow-x: hidden;
+}
+
+.page {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 18px;
+  padding: 28px 12px;
+  background: transparent;
+}
+
+.stage-wrap {
+  width: min(94vw, 1120px);
+  margin-inline: auto;
+}
+
+.sitara-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1774 / 887;
+  overflow: hidden;
+  isolation: isolate;
+  background: transparent;
+}
+
+.logo-mark,
+.logo-divider,
+.logo-wordmark,
+.static-fallback {
+  position: absolute;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/* The symbol is kept as its own transparent PNG layer. */
+.logo-mark {
+  left: 7.33%;
+  top: 16.35%;
+  width: 24.80%;
+  height: 56.93%;
+  object-fit: fill;
+  clip-path: inset(0 100% 0 0);
+  opacity: 0;
+  filter: blur(7px);
+  transform: scale(.985);
+  transform-origin: left center;
+  will-change: clip-path, opacity, filter, transform;
+}
+
+/* Thin vertical divider grows from its center. */
+.logo-divider {
+  left: 31.57%;
+  top: 28.18%;
+  width: 1.13%;
+  height: 38.90%;
+  object-fit: fill;
+  opacity: 0;
+  transform: scaleY(0);
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+/* The clipping window makes the wordmark emerge from the divider. */
+.wordmark-window {
+  position: absolute;
+  left: 34.16%;
+  top: 27.62%;
+  width: 55.52%;
+  height: 40.02%;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.logo-wordmark {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  transform: translateX(-100%);
+  will-change: transform, opacity;
+}
+
+/* A restrained glossy highlight passes over the complete logo once per loop. */
+.gloss-sweep {
+  position: absolute;
+  z-index: 5;
+  top: -12%;
+  left: -28%;
+  width: 17%;
+  height: 124%;
+  opacity: 0;
+  pointer-events: none;
+  transform: skewX(-18deg) translateX(-160%);
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255,255,255,0) 28%,
+    rgba(255,255,255,.72) 48%,
+    rgba(220,197,139,.30) 54%,
+    rgba(255,255,255,0) 76%,
+    transparent 100%
+  );
+  filter: blur(5px);
+  mix-blend-mode: screen;
+  will-change: transform, opacity;
+}
+
+.static-fallback {
+  display: none;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+@media (max-width: 600px) {
+  .stage-wrap { width: 98vw; }
+  .page { padding-inline: 4px; gap: 10px; }
+ 
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-mark,
+  .logo-divider,
+  .wordmark-window,
+  .logo-wordmark,
+  .gloss-sweep { animation: none !important; }
+}

@@ -1,0 +1,15 @@
+firebase-debug.log
+firebase-debug.*.log
+.firebase/
+.env*
+backend/
+node_modules/
+.python-deps/
+.npm-cache/
+SITARA_Codex_Context/
+SITARA_Codex_Context.zip
+src/
+public/
+*.md
+*.json
+*.ts
