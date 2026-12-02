@@ -4,7 +4,6 @@ import { Link, useParams } from 'react-router'
 import { api, apiUrl, grams, post, rupiah, useRemote, type Category, type Customer } from './api'
 import { Portal, PortalHeader, useLogout } from './Portal'
 import { categoryAsset } from './categoryAssets'
-import { AiCameraTest } from './AiCameraTest'
 
 type Overview = { customers: number; cards_pending: number; reviews: number; transactions: number; total_grams: number; total_amount: number; mode: string }
 type Review = { id: string; deposit_id: string; customer_code: string; ai_label: string; confidence: number; grams: number; category_id: number | null }
@@ -204,7 +203,7 @@ function SimulationPanel() {
     } catch (issue) { setMessage(issue instanceof Error ? issue.message : 'Gagal menyimpan skenario.') }
     finally { setBusy(false) }
   }
-  return <div className="portal-stack"><AiCameraTest /><div className="portal-alert"><strong>Pengaturan pengukuran</strong> menghasilkan capture dari backend bersama. Status ESP32, webcam AI, dan timbangan fisik tetap belum terhubung.</div>
+  return <div className="portal-stack"><div className="portal-alert"><strong>Simulator berat</strong> mengatur pembacaan timbangan untuk pengujian lokal. Klasifikasi kamera diuji dari alur kiosk nasabah; perangkat fisik tetap belum terhubung.</div>
     <RemoteState error={error} loading={loading} retry={() => void refresh()} />
     <div className="staff-two-col"><form className="portal-card compact-form" onSubmit={save}><div className="section-top"><h2>Kontrol skenario</h2><Settings2 size={21} /></div>
       {value && <><label>Kategori hasil AI<select value={value.category_id ?? ''} onChange={e => set('category_id', e.target.value ? Number(e.target.value) : null)}>

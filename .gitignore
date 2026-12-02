@@ -18,6 +18,7 @@ dist/
 .env
 .env.*
 !.env.firebase.example
+!.env.production
 backend/*.backup-*.sqlite3
 .migration-backups/
 *.pgdump

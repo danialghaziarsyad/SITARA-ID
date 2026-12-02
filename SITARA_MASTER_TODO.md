@@ -39,11 +39,11 @@ ESP32 + HX711 + load cell → USB Serial → local Python bridge pada laptop gat
 | Komponen | Keputusan dan kondisi |
 |---|---|
 | Frontend | React + Vite + TypeScript + Tailwind. **[SELESAI — build]** `npm.cmd run build` berhasil pada audit sebelumnya; UI aktual ada di `src/`. Build bukan bukti seluruh alur UI/API berfungsi. |
-| Frontend publik | Firebase Hosting, isi `dist`. **[ADA — belum diverifikasi/deploy]** `firebase.json` berisi SPA rewrite/cache rules. `.firebaserc` tidak ditemukan pada daftar file yang diaudit; project Firebase aktif dan URL publik perlu diverifikasi. |
-| Backend | FastAPI/Python. **[SELESAI — smoke test lokal]** pada sesi terakhir `/api/health` mengembalikan `ok`, `database=postgresql`; `/kiosk` dan `/staff` HTTP 200. |
-| Backend publik | Render, satu service bernama `SITARA-ID`. **[KONFIRMASI]** `render.yaml` saat ini menyatakan Docker runtime, tetapi status deployment/commit/runtime publik terbaru belum diverifikasi. Riwayat audit sebelumnya mencatat service Live yang deployment-nya belum sesuai frontend terbaru. |
+| Frontend publik | Firebase Hosting, isi `dist`. **[SELESAI — deploy 2 Desember 2026]** project `sitara-id`, URL `https://sitara-id.web.app`, `/kiosk` dan model asset HTTP 200. Build API base lokal; wajib membuka situs pada laptop yang menjalankan API. |
+| Backend | FastAPI/Python. **[SELESAI — smoke test lokal]** `/api/health` mengembalikan `ok`, `database=postgresql`; `/kiosk` dan `/staff` HTTP 200; CORS preflight Firebase lolos. |
+| Backend publik | Render, satu service bernama `SITARA-ID`. **[BELUM SIAP]** `https://sitara-id.onrender.com/api/health` merespons 404 pada smoke test 2 Desember 2026; latest API code belum ter-deploy/terbukti di Render. |
 | Database | Satu project Supabase **`SITARA-ID`**; jangan membuat project kedua. `public` untuk aplikasi dan `sitara_test` untuk pengujian terisolasi pada database yang sama. **[SELESAI — koneksi lokal]** health lokal membuktikan koneksi PostgreSQL. |
-| AI | Google Teachable Machine di laptop/browser; bukan di ESP32. Model lokal ada di `public/model/`. **[SEBAGIAN]** halaman uji AI memanggil TM.js dan kamera; alur setoran nasabah saat ini masih memakai capture simulator backend. |
+| AI | Google Teachable Machine berjalan di browser laptop (bukan ESP32), model ada di `public/model/`. **[SEBAGIAN — alur kiosk tersambung]** nasabah sekarang melihat uji kamera/model pada kiosk; label/confidence aktual dikirim ke capture API. Berat tetap berasal dari simulator. |
 | Hardware | ESP32 Dev Module + HX711/load cell via USB Serial. Python bridge lokal pada laptop menjadi adapter yang direncanakan. **[TODO]** firmware/serial bridge dan kalibrasi produksi belum ditemukan/diverifikasi. |
 
 SITARA master ini lebih baru daripada konteks awal yang menyebut SQLite sebagai pilihan awal. Konfigurasi kode/percakapan terakhir memilih PostgreSQL-only, SQLite tanpa fallback. Jangan menghidupkan fallback SQLite.
@@ -101,7 +101,7 @@ Prinsip wajib: fokus keyboard jelas; label form permanen; status punya teks sela
 ### Kondisi UI teramati
 
 - **[ADA]** `src/StaffPortal.tsx`, `src/KioskPortal.tsx`, `src/Operations.tsx`, `src/Dashboard.tsx`, `src/CameraPanel.tsx`, `src/AiCameraTest.tsx`, `src/WeightChart.tsx`, `src/ui.tsx` dan aset kategori.
-- **[ADA — alur simulation]** `KioskPortal.tsx` menampilkan hasil bertajuk pengaturan petugas dan menyebut kategori/confidence/berat datang dari simulator. Karena itu jangan mengklaim AI nyata sudah terintegrasi ke transaksi kiosk.
+- **[SELESAI — integrasi awal]** uji model ditempatkan di kiosk nasabah; capture API menerima label/confidence aktual dari classifier browser, sementara gram/stabilitas tetap dari simulator. Regression test untuk kontrak campuran ini lulus. Hasil klasifikasi belum dievaluasi accuracy-nya dan score dari browser tetap tidak dapat dianggap server-attested.
 - **[ADA — risiko integrasi]** `Operations.tsx` meminta telemetry `/api/snapshot` dan kalibrasi `/api/calibration`; route backend yang terdaftar di `main.py` tidak memuat endpoint tersebut. Diagnostik/kalibrasi UI tidak boleh dianggap berjalan sampai kontrak backend tersedia dan dites.
 - **[ADA — perlu perbaikan]** `src/AiCameraTest.tsx` terlihat berisi string literal `` `r`n `` di JSX antara teks confidence dan daftar kelas; periksa apakah artefak itu berdampak pada runtime/render.
 
@@ -114,7 +114,7 @@ Prinsip wajib: fokus keyboard jelas; label form permanen; status punya teks sela
 - ROI kuning saat ini elemen visual overlay; bukan object detector atau tracking. Jangan menyebutnya tracking objek nyata.
 - Confidence adalah keyakinan keluaran model, bukan probabilitas terkalibrasi atau akurasi. Jangan menaikkan, mengganti, atau membuat confidence palsu. Ambang tetap ≥90%.
 - Berikutnya: verify exact TM preprocessing (224, resizing/crop, RGB, normalization sesuai library), checksum/load model offline, permissions, integrated device selection, test six classes with held-out set/environmental variation, confusion matrix/per-class recall/precision, false-positive review, mismatch handling, freshness/frame consistency. Pertahankan inferensi di laptop/browser, bukan ESP32.
-- **[TODO integrasi transaksi]** route capture saat ini dibuat dari simulation row pada backend; buat authenticated bridge/API yang menerima hasil AI asli ber-attestation/sumber yang sesuai dan mengikat capture camera/classification/scale ke satu `capture_id`. UI kiosk harus menggunakan alur tersebut sebelum disebut end-to-end AI.
+- **[SEBAGIAN]** route capture memakai classifier browser jika payload ada; legacy simulator masih digunakan untuk berat. Capture ID mengikat hasil pada sesi. Belum ada scale hardware atau attestasi server untuk payload browser; mode ini hanya prototipe/uji.
 
 ## 6. Hardware integration
 
@@ -287,13 +287,13 @@ An AI developer should mark a row done only with reproducible evidence:
 
 ## 11. Known issues, risks, contradictions
 
-1. **AI architecture mismatch:** README/context say Python inference on laptop, while present `AiCameraTest.tsx` runs `@teachablemachine/image` in browser. Kiosk transaction currently displays simulator-origin result. Decide product implementation only if needed; preserve requirement that inference stays on laptop/browser, never ESP32. Do not claim AI transaction integration complete.
+1. **AI trust/evaluation:** Teachable Machine inference runs in the laptop browser; kiosk capture now receives classifier label/confidence but score originates in client and is not cryptographically/server-attested. Weight remains simulated. Hold-out accuracy, camera permission flow, USB-webcam selection and real physical transaction are not verified.
 2. **Telemetry API gap:** UI `Operations.tsx` requests `/api/snapshot` and `/api/calibration`, absent from enumerated `backend/main.py` routes. Monitoring/calibration UI is therefore not proof of real sensor/diagnostic functionality.
 3. **No firmware/bridge located:** no `.ino`/C/C++ source or `pyserial` dependency found in audited files. Firmware might be outside workspace. Hardware electrical/protocol specs are not final.
 4. **New load cell not calibrated:** hardware mode must stay unavailable; no conversion factor exists.
 5. **Model performance unknown:** metadata proves six labels and 224 input, not accuracy. No verified hold-out score/confusion matrix; ROI is static visual guide, not tracker.
 6. **Pooler reliability:** first full run on the current single-project `sitara_test` schema saw the Supabase pooler close connections during later workflow tests; the affected workflow passed alone and the full current-schema suite then passed 13/13. Keep an eye on connection stability and rerun suite if the provider restarts or pooler errors recur.
-7. **Hosted release unresolved:** Firebase deploy binding and current Render deployment have not been confirmed against latest config. `render.yaml`/Dockerfile are configuration, not deployment evidence.
+7. **Hosting mode:** Firebase site deployed to `sitara-id.web.app`; production build points its API base to `http://localhost:8000` so the intended laptop browser can use its attached webcam and local API. It is not a cloud-only backend: page usage on another device will target that device's own localhost and will fail. Render still returned HTTP 404 for `/api/health` at the latest check; remote backend integration is not ready.
 8. **Browser-hosted hardware:** public frontend cannot directly open a USB serial port attached to a different computer, and cloud Render cannot access operator laptop webcam/COM. A local authenticated bridge topology remains a design/integration blocker.
 9. **Repository/model mismatch to examine:** source `TEACHABLE MACHINE/` and `public/model/` both exist; compare checksums/model version to avoid serving stale/different export.
 10. **README/launch consistency:** verify `start-sitara.ps1` sets required `DATABASE_URL`, includes correct dependency path (PostgreSQL driver), seeds without destructive effects, and handles Python path containing spaces. Do not print database URI in logs.
@@ -318,7 +318,7 @@ An AI developer should mark a row done only with reproducible evidence:
 - Read `.agents/skills/ui-ux-pro-max/SKILL.md` and inspected current React/Vite/FastAPI code/config/model metadata/assets.
 - Frontend production build passed in recent session; bundle emitted a large-chunk warning (~1.38 MB JS minified).
 - Local API health returned `ok` / `postgresql`; `/kiosk` and `/staff` returned HTTP 200 in recent session. This proves local app start + DB connectivity at that time, not complete workflow.
-- Latest full workflow/regression suite passed 13/13 using `sitara_test`; public schema inventory was read-only. No migration or production write was run in this audit.
-- Render/Firebase live deployment status remains unverified.
+- Latest full workflow/regression suite passed 13/13 using `sitara_test`; new AI capture regression passed 1/1 using `sitara_test`. Public schema inventory was read-only; no migration ran.
+- Firebase Hosting deploy succeeded; `/kiosk` returned 200 and model asset returned 200. Render health returned 404, so current Firebase app requires local API server on the same laptop.
 - No firmware source file was found by workspace file inventory; do not infer the hardware itself is absent.
 - No secret values are included here.

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, CheckCircle2, CircleAlert, Scale, ScanSearch, History, Wallet, CreditCard, Tag, ShieldCheck, Camera, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ArrowRight, CheckCircle2, CircleAlert, Scale, ScanSearch, History, Wallet, CreditCard, Tag, ShieldCheck, ChevronLeft, ChevronRight } from 'lucide-react'
 import { api, grams, post, rupiah, useRemote, type Capture, type Category, type Customer, type Deposit } from './api'
 import { Portal, PortalHeader, useLogout } from './Portal'
 import { categoryAsset } from './categoryAssets'
+import { AiCameraTest, type AiResult } from './AiCameraTest'
 
 export function KioskPortal() {
   const logout = useLogout()
@@ -19,27 +20,12 @@ function KioskHome({ customer, reload, logout }: { customer: Customer; reload: (
   const session = useRemote<Deposit>(sessionId ? '/api/deposits/' + sessionId : null)
   const device = useRemote<{ simulator_connected: boolean; platform_empty: boolean; stable: boolean; mode: string }>('/api/devices/status')
   const [showQr, setShowQr] = useState(false)
-  const [cameraOn, setCameraOn] = useState(false)
-  const [cameraError, setCameraError] = useState('')
-  const cameraRef = useRef<HTMLVideoElement>(null)
+  const [aiResult, setAiResult] = useState<AiResult | null>(null)
   const [view, setView] = useState<'home' | 'history' | 'prices' | 'card'>('home')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const history = useRemote<Deposit[]>('/api/deposits', 10000)
   const categories = useRemote<Category[]>('/api/categories', 30000)
   const lastActivity = useRef(Date.now())
-
-  useEffect(() => {
-    if (!cameraOn || !sessionId || !navigator.mediaDevices?.getUserMedia) return
-    let stream: MediaStream | null = null
-    let stopped = false
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).then(media => {
-      if (stopped) { media.getTracks().forEach(track => track.stop()); return }
-      stream = media
-      if (cameraRef.current) { cameraRef.current.srcObject = media; void cameraRef.current.play().catch(() => setCameraError('Pratinjau kamera gagal dimulai.')) }
-      setCameraError('')
-    }).catch(() => { setCameraError('Kamera tidak tersedia atau izin ditolak. Periksa izin browser dan akses HTTPS.'); setCameraOn(false) })
-    return () => { stopped = true; stream?.getTracks().forEach(track => track.stop()); if (cameraRef.current) cameraRef.current.srcObject = null }
-  }, [cameraOn, sessionId])
 
   useEffect(() => {
     const touch = () => { lastActivity.current = Date.now() }
@@ -77,9 +63,11 @@ function KioskHome({ customer, reload, logout }: { customer: Customer; reload: (
     })
   }
   async function captureNow() {
+    if (!aiResult?.valid) { setError('Tunggu hasil klasifikasi konsisten dengan confidence minimal 90%.'); return }
     await act(async () => {
-      const result = await post<Capture>(`/api/deposits/${sessionId}/capture`)
+      const result = await post<Capture>(`/api/deposits/${sessionId}/capture`, { label: aiResult.label, confidence: aiResult.confidence })
       setCapture(result)
+      setAiResult(null)
     })
   }
   async function add() {
@@ -132,17 +120,17 @@ function KioskHome({ customer, reload, logout }: { customer: Customer; reload: (
         </section></div></> : <div className="kiosk-grid">
         <section className="portal-card kiosk-work"><span className="portal-eyebrow">SESI {sessionId.slice(0, 10).toUpperCase()}</span>
           <h2>{deposit?.status === 'NEEDS_REVIEW' ? 'Menunggu review petugas' : capture ? 'Periksa hasil identifikasi' : deposit?.platform_cleared ? 'Identifikasi dan timbang' : 'Angkat objek dari timbangan'}</h2>
-          <div className="kiosk-camera"><div className="kiosk-camera-screen">{cameraOn ? <video ref={cameraRef} autoPlay playsInline muted aria-label="Pratinjau kamera objek" /> : <div><Camera size={36} aria-hidden="true" /><span>Pratinjau kamera belum aktif</span></div>}</div><div className="kiosk-camera-foot"><span>Kamera untuk melihat posisi objek. Identifikasi dan berat diperoleh dari sistem pengukuran.</span><button type="button" className="portal-secondary" onClick={() => { setCameraError(''); setCameraOn(!cameraOn) }}>{cameraOn ? 'Matikan kamera' : 'Nyalakan kamera'}</button></div>{cameraError && <p className="portal-error" role="alert">{cameraError}</p>}</div>
+          <AiCameraTest onResult={setAiResult} />
           {deposit?.status === 'NEEDS_REVIEW' ? <div className="portal-alert"><CircleAlert size={22} /><span>Hasil AI di bawah 90% atau kategori belum dikenal. Petugas dapat memverifikasi atau mengoreksi kategori. Berat tetap harus valid.</span></div> :
             capture ? <div className="capture-result">{categoryAsset(capture.label) && <img className="category-result-image" src={categoryAsset(capture.label)!} alt="" />}<div><small>HASIL IDENTIFIKASI · PENGATURAN PETUGAS</small><strong>{capture.label}</strong><span>Keyakinan {Math.round(capture.confidence * 100)}%</span></div>
               <div><Scale size={33} /><strong>{grams(capture.grams)}</strong><span>{capture.stable ? 'Berat stabil' : 'Berat belum stabil'}</span></div></div> :
             !deposit?.platform_cleared ? <p className="muted">Angkat seluruh objek. Petugas dapat menandai platform kosong pada simulator, lalu tekan tombol di bawah.</p> :
-            <p className="muted">Petugas menyiapkan kategori, confidence, dan berat di simulator. Pastikan satu kategori berada di platform sebelum menekan tombol identifikasi.</p>}
+            <p className="muted">Klasifikasi berasal dari model lokal dan webcam laptop. Berat tetap berasal dari simulator sampai load cell terhubung.</p>}
           <div className="portal-actions">
             {deposit?.status === 'NEEDS_REVIEW' ? <button className="portal-secondary" onClick={() => void session.refresh()}>Periksa status review</button> :
               capture ? <><button className="portal-primary" disabled={busy} onClick={() => void add()}>Tambahkan item <ArrowRight size={18} /></button><button className="portal-secondary" onClick={() => setCapture(null)}>Ukur ulang</button></> :
               !deposit?.platform_cleared ? <button className="portal-primary" disabled={busy || !device.data?.platform_empty} onClick={() => void clear()}>Platform sudah kosong</button> :
-              <button className="portal-primary" disabled={busy || !device.data?.simulator_connected || device.data?.platform_empty} onClick={() => void captureNow()}><ScanSearch size={18} /> Identifikasi & timbang</button>}
+              <button className="portal-primary" disabled={busy || !device.data?.simulator_connected || device.data?.platform_empty || !aiResult?.valid} onClick={() => void captureNow()}><ScanSearch size={18} /> Identifikasi & timbang</button>}
             {deposit?.status !== 'NEEDS_REVIEW' && <button className="portal-danger" disabled={busy} onClick={() => void cancel()}>Batalkan setoran</button>}
           </div>
           {!device.data?.simulator_connected && <p className="portal-error">Simulator belum siap. Hubungi petugas.</p>}

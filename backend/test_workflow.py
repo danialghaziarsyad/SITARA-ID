@@ -89,6 +89,26 @@ def capture_item(client, auth, deposit_id, key):
     return captured, result
 
 
+def test_capture_accepts_real_classification_but_uses_simulated_weight(system):
+    client, staff = system
+    _, auth = register(client)
+    category = client.get("/api/categories", headers=auth).json()[0]
+    deposit = client.post("/api/deposits", headers=auth).json()
+    scenario(client, staff, category_id=category["id"], grams=640, stable=True, platform_empty=False)
+
+    response = client.post(
+        f"/api/deposits/{deposit['id']}/capture",
+        json={"label": category["label"], "confidence": 0.937},
+        headers=auth,
+    )
+
+    assert response.status_code == 200, response.text
+    captured = response.json()
+    assert captured["label"] == category["label"]
+    assert captured["confidence"] == 0.937
+    assert captured["grams"] == 640
+
+
 def test_registration_login_cards_and_permissions(system):
     client, staff = system
     data, auth = register(client, contact="a@example.test")

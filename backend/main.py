@@ -132,6 +132,11 @@ class SimulationInput(BaseModel):
     fail_next_confirm: bool = False
 
 
+class ClassificationInput(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+    confidence: float = Field(ge=0, le=1)
+
+
 class ReviewInput(BaseModel):
     action: Literal["verify", "correct", "reject"]
     category_id: int | None = None
@@ -384,7 +389,7 @@ def configure_simulation(body: SimulationInput, actor=Depends(staff)):
 
 
 @app.post("/api/deposits/{deposit_id}/capture")
-def capture(deposit_id: str, actor=Depends(customer)):
+def capture(deposit_id: str, body: ClassificationInput | None = None, actor=Depends(customer)):
     with connection() as db:
         lock(db)
         deposit = get_deposit(db, deposit_id, actor)
@@ -396,10 +401,12 @@ def capture(deposit_id: str, actor=Depends(customer)):
         if scenario["platform_empty"]:
             raise HTTPException(409, "Tempatkan satu kategori objek pada platform.")
         category = db.execute("SELECT label FROM categories WHERE id=? AND active=1", (scenario["category_id"],)).fetchone()
+        label = body.label if body else (category["label"] if category else "UNKNOWN")
+        confidence = body.confidence if body else scenario["confidence"]
         capture_id = uid()
         db.execute("""INSERT INTO captures(id,deposit_id,label,confidence,grams,stable,platform_empty,connected,
             raw_counts,filtered_counts,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-            (capture_id, deposit_id, category["label"] if category else "UNKNOWN", scenario["confidence"],
+            (capture_id, deposit_id, label, confidence,
              scenario["grams"], scenario["stable"], scenario["platform_empty"], scenario["connected"],
              scenario["raw_counts"], scenario["filtered_counts"], now()),
         )
