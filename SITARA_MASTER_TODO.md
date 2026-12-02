@@ -39,9 +39,9 @@ ESP32 + HX711 + load cell → USB Serial → local Python bridge pada laptop gat
 | Komponen | Keputusan dan kondisi |
 |---|---|
 | Frontend | React + Vite + TypeScript + Tailwind. **[SELESAI — build]** `npm.cmd run build` berhasil pada audit sebelumnya; UI aktual ada di `src/`. Build bukan bukti seluruh alur UI/API berfungsi. |
-| Frontend publik | Firebase Hosting, isi `dist`. **[SELESAI — deploy 2 Desember 2026]** project `sitara-id`, URL `https://sitara-id.web.app`, `/kiosk` dan model asset HTTP 200. Build API base lokal; wajib membuka situs pada laptop yang menjalankan API. |
+| Frontend publik | Firebase Hosting, isi `dist`. **[DEPLOYED — 3 Desember 2026]** project `sitara-id`, URL `https://sitara-id.web.app`; `/kiosk` dan bundle HTTP 200. Bundle yang terlayani memuat API origin `https://sitara-id.onrender.com` dan tidak memuat `http://localhost:8000`. |
 | Backend | FastAPI/Python. **[SELESAI — smoke test lokal]** `/api/health` mengembalikan `ok`, `database=postgresql`; `/kiosk` dan `/staff` HTTP 200; CORS preflight Firebase lolos. |
-| Backend publik | Render, satu service bernama `SITARA-ID`. **[BELUM SIAP]** `https://sitara-id.onrender.com/api/health` merespons 404 pada smoke test 2 Desember 2026; latest API code belum ter-deploy/terbukti di Render. |
+| Backend publik | Render, satu service bernama `SITARA-ID`. **[BELUM SIAP — perlu deploy/cek runtime]** `https://sitara-id.onrender.com/api/health` sebelumnya merespons 404 pada 2 Desember 2026. Source mendefinisikan endpoint health, Dockerfile menjalankan FastAPI, dan `render.yaml` memeriksa `/api/health`; revisi aktif, environment `DATABASE_URL`, dan hasil deploy terbaru belum dapat diverifikasi dari workspace. |
 | Database | Satu project Supabase **`SITARA-ID`**; jangan membuat project kedua. `public` untuk aplikasi dan `sitara_test` untuk pengujian terisolasi pada database yang sama. **[SELESAI — koneksi lokal]** health lokal membuktikan koneksi PostgreSQL. |
 | AI | Google Teachable Machine berjalan di browser laptop (bukan ESP32), model ada di `public/model/`. **[SEBAGIAN — alur kiosk tersambung]** nasabah sekarang melihat uji kamera/model pada kiosk; label/confidence aktual dikirim ke capture API. Berat tetap berasal dari simulator. |
 | Hardware | ESP32 Dev Module + HX711/load cell via USB Serial. Python bridge lokal pada laptop menjadi adapter yang direncanakan. **[TODO]** firmware/serial bridge dan kalibrasi produksi belum ditemukan/diverifikasi. |
@@ -162,13 +162,13 @@ Tidak ada credential yang dicatat di dokumen ini. Jangan pernah commit URI, pass
 ### Firebase Hosting
 
 - `firebase.json`: hosting `public=dist`, SPA rewrite `** → /index.html`, cache asset immutable dan index no-cache.
-- `VITE_API_BASE_URL` digunakan frontend saat build; `.env.firebase.example` berisi placeholder saja. Karena variable di-embed ke bundle, hanya URL API publik, tidak ada secret.
-- **[ADA — belum diverifikasi]** project Firebase ID dan deployment saat ini tidak terbukti dari file yang diaudit; `.firebaserc` tidak ditemukan. `firebase.json` saja bukan bukti deploy.
+- `VITE_API_BASE_URL` digunakan frontend saat build; `.env.production` dan `.env.firebase.example` saat ini menunjuk `https://sitara-id.onrender.com`. Nilai URL publik di-embed ke bundle; jangan menaruh secret di Vite env.
+- **[DEPLOYED — 3 Desember 2026]** Firebase Hosting deploy berhasil. `/kiosk` serta bundle JS HTTP 200; audit bundle memastikan API base Render dan tidak ada origin localhost untuk API.
 
 ### Render
 
 - `render.yaml`: service `SITARA-ID`, runtime Docker, free plan, health check `/api/health`; `DATABASE_URL` dan `SITARA_STAFF_PASSWORD` `sync:false`; staff username `otom`; CORS origin list mencakup Render/Firebase URLs.
-- `Dockerfile`: build Node 22 stage lalu Python 3.12 stage; app `uvicorn main:app`, port Render. **[ADA — konfigurasi]**, Docker build/deploy/smoke latest **belum terverifikasi**.
+- `Dockerfile`: build Node 22 stage lalu Python 3.12 stage; app `uvicorn main:app`, port Render. Route `/api/health` ada pada backend source. **[ADA — konfigurasi]**; runtime deployment terbaru, environment secrets, dan cloud DB connection belum diverifikasi. Render API key tidak tersedia di environment kerja saat audit deployment.
 - Verify Render env via secure dashboard/API; never put secrets in `render.yaml`. Deploy status/current commit/log/health needed.
 
 ### Supabase
@@ -251,7 +251,8 @@ Firebase/Render hosted site is HTTPS, so browser permission is possible. But web
 
 ### Phase 7 — Firebase + Render + Supabase deployment
 
-- [ ] Verify Firebase project binding, build-time `VITE_API_BASE_URL`, Hosting deploy and deployed client API routes.
+- [x] Set build-time `VITE_API_BASE_URL=https://sitara-id.onrender.com` in production env; current local build passed and emitted no localhost API origin.
+- [ ] Verify Firebase project binding, Hosting deploy, deployed bundle URL and client API routes with local port 8000 stopped.
 - [ ] Verify Render current service runtime, Docker image build, environment values (without exposing them), health check and current Git commit.
 - [ ] Set Render `DATABASE_URL` to Supabase URI privately; configure `SITARA_STAFF_PASSWORD` privately and strong; origin list exactly matches deployed origins.
 - [ ] Deploy backend, then build/deploy frontend with correct API URL; smoke test from actual Firebase URL: health, login, register test account, categories, create/cancel test deposit, no production financial data.
@@ -293,7 +294,7 @@ An AI developer should mark a row done only with reproducible evidence:
 4. **New load cell not calibrated:** hardware mode must stay unavailable; no conversion factor exists.
 5. **Model performance unknown:** metadata proves six labels and 224 input, not accuracy. No verified hold-out score/confusion matrix; ROI is static visual guide, not tracker.
 6. **Pooler reliability:** first full run on the current single-project `sitara_test` schema saw the Supabase pooler close connections during later workflow tests; the affected workflow passed alone and the full current-schema suite then passed 13/13. Keep an eye on connection stability and rerun suite if the provider restarts or pooler errors recur.
-7. **Hosting mode:** Firebase site deployed to `sitara-id.web.app`; production build points its API base to `http://localhost:8000` so the intended laptop browser can use its attached webcam and local API. It is not a cloud-only backend: page usage on another device will target that device's own localhost and will fail. Render still returned HTTP 404 for `/api/health` at the latest check; remote backend integration is not ready.
+7. **Hosting mode:** Firebase production bundle now points to Render and contains no localhost API URL. Live Firebase `/kiosk` and JS bundle returned HTTP 200; local port 8000 was confirmed closed. Render `/api/health` still returns HTTP 404, so cloud-only app workflows are not yet operational/verified.
 8. **Browser-hosted hardware:** public frontend cannot directly open a USB serial port attached to a different computer, and cloud Render cannot access operator laptop webcam/COM. A local authenticated bridge topology remains a design/integration blocker.
 9. **Repository/model mismatch to examine:** source `TEACHABLE MACHINE/` and `public/model/` both exist; compare checksums/model version to avoid serving stale/different export.
 10. **README/launch consistency:** verify `start-sitara.ps1` sets required `DATABASE_URL`, includes correct dependency path (PostgreSQL driver), seeds without destructive effects, and handles Python path containing spaces. Do not print database URI in logs.
@@ -319,6 +320,6 @@ An AI developer should mark a row done only with reproducible evidence:
 - Frontend production build passed in recent session; bundle emitted a large-chunk warning (~1.38 MB JS minified).
 - Local API health returned `ok` / `postgresql`; `/kiosk` and `/staff` returned HTTP 200 in recent session. This proves local app start + DB connectivity at that time, not complete workflow.
 - Latest full workflow/regression suite passed 13/13 using `sitara_test`; new AI capture regression passed 1/1 using `sitara_test`. Public schema inventory was read-only; no migration ran.
-- Firebase Hosting deploy succeeded; `/kiosk` returned 200 and model asset returned 200. Render health returned 404, so current Firebase app requires local API server on the same laptop.
+- Firebase deploy completed to `https://sitara-id.web.app`; live `/kiosk` and JS bundle returned 200 and the JS contains Render API origin, not localhost. Local port 8000 was closed during verification. Live Render `/api/health` returned 404; cloud API, Supabase runtime connection, authentication and data workflows remain unverified and blocked on fixing/redeploying Render.
 - No firmware source file was found by workspace file inventory; do not infer the hardware itself is absent.
 - No secret values are included here.

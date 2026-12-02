@@ -74,10 +74,10 @@ npm.cmd run hosting:deploy
 
 Konfigurasi login Firebase CLI untuk workspace ini disimpan lokal di `.firebase-cli-config` dan tidak ikut di-commit.
 
-Firebase Hosting hanya mempublikasikan frontend. Untuk penggunaan yang dipilih saat ini, buka Firebase dari laptop yang sama dengan webcam dan jalankan FastAPI lokal di port 8000. Build Firebase memakai `VITE_API_BASE_URL=http://localhost:8000`; startup lokal harus mengizinkan origin Firebase lewat `SITARA_ALLOWED_ORIGINS`. Browser laptop memakai webcam langsung. Perangkat tablet/eksternal tidak dapat memakai localhost laptop; itu memerlukan API HTTPS/bridge yang belum dibuat.
+Firebase Hosting mempublikasikan frontend; FastAPI production berjalan terpisah di Render dan PostgreSQL di Supabase. Build memakai `VITE_API_BASE_URL=https://sitara-id.onrender.com`. Kamera dan model Teachable Machine diakses langsung oleh browser perangkat. Jangan arahkan production build ke localhost. Akses USB serial ESP32 tetap memerlukan bridge lokal terpisah dan belum termasuk integrasi cloud.
 
 ```powershell
-  $env:VITE_API_BASE_URL = "http://localhost:8000"
+  $env:VITE_API_BASE_URL = "https://sitara-id.onrender.com"
 npm.cmd run build
 $env:SITARA_ALLOWED_ORIGINS = "https://sitara-id.web.app,https://sitara-id.firebaseapp.com"
 ```
