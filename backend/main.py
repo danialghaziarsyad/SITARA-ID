@@ -4,7 +4,6 @@ import io
 import json
 import os
 import secrets
-import sqlite3
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
-from db import connection, migrate
+from db import IntegrityError, connection, migrate
 from core import (
     amount, audit, current, deposit_view, ensure_category, event, failed_login,
     fingerprint, get_deposit, hash_secret, idem, issue_token, lock, locked_login,
@@ -51,6 +50,13 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
+
+
+@app.get("/api/health")
+def health():
+    with connection() as db:
+        db.execute("SELECT 1").fetchone()
+    return {"status": "ok", "database": "postgresql"}
 
 
 def principal(authorization: Annotated[str | None, Header()] = None):
@@ -146,7 +152,7 @@ def qr_data(identifier):
 def customer_public(db, customer_id):
     row = db.execute("SELECT id,code,name,contact,status,card_status,created_at FROM customers WHERE id=?", (customer_id,)).fetchone()
     card = db.execute("SELECT identifier FROM cards WHERE customer_id=? AND active=1", (customer_id,)).fetchone()
-    balance = db.execute("SELECT COALESCE(SUM(amount),0) FROM wallet_ledger WHERE customer_id=?", (customer_id,)).fetchone()[0]
+    balance = int(db.execute("SELECT COALESCE(SUM(amount),0) FROM wallet_ledger WHERE customer_id=?", (customer_id,)).fetchone()[0])
     return {**dict(row), "qr": "SITARA:" + card["identifier"], "qr_image": qr_data(card["identifier"]), "balance": balance}
 
 
@@ -256,7 +262,7 @@ def create_category(body: CategoryInput, actor=Depends(staff)):
     with connection() as db:
         try:
             cursor = db.execute("INSERT INTO categories(label,price_per_kg,active) VALUES(?,?,?)", (body.label.strip(), body.price_per_kg, int(body.active)))
-        except sqlite3.IntegrityError:
+        except IntegrityError:
             raise HTTPException(409, "Kategori sudah ada.")
         audit(db, f"staff:{actor['principal_id']}", "category.create", str(cursor.lastrowid))
         event(db, "category.updated", str(cursor.lastrowid))
@@ -270,7 +276,7 @@ def update_category(category_id: int, body: CategoryInput, actor=Depends(staff))
             raise HTTPException(404, "Kategori tidak ditemukan.")
         try:
             db.execute("UPDATE categories SET label=?,price_per_kg=?,active=? WHERE id=?", (body.label.strip(), body.price_per_kg, int(body.active), category_id))
-        except sqlite3.IntegrityError:
+        except IntegrityError:
             raise HTTPException(409, "Nama kategori sudah ada.")
         audit(db, f"staff:{actor['principal_id']}", "category.update", str(category_id))
         event(db, "category.updated", str(category_id))
@@ -523,16 +529,25 @@ def confirm(deposit_id: str, body: ConfirmInput, key: str = Depends(request_key)
         who = f"customer:{actor['principal_id']}"
         scope = f"confirm:{deposit_id}"
         fp = fingerprint(body.model_dump())
+        # Serialize confirmations for this deposit. Under READ COMMITTED, a
+        # waiter sees the committed status/idempotency record after this lock.
+        db.execute("SELECT id FROM deposits WHERE id=? FOR UPDATE", (deposit_id,)).fetchone()
+        deposit = get_deposit(db, deposit_id, actor)
         old = idem(db, who, scope, key, fp)
         if old:
             db.commit()
             return old
-        scenario = db.execute("SELECT fail_next_confirm FROM simulation WHERE id=1").fetchone()
+        existing = db.execute("SELECT 1 FROM transactions WHERE deposit_id=?", (deposit_id,)).fetchone()
+        if existing:
+            result = deposit_view(db, deposit_id, actor)
+            remember(db, who, scope, key, fp, result)
+            db.commit()
+            return result
+        scenario = db.execute("SELECT fail_next_confirm FROM simulation WHERE id=1 FOR UPDATE").fetchone()
         if scenario["fail_next_confirm"]:
             db.execute("UPDATE simulation SET fail_next_confirm=0 WHERE id=1")
             db.commit()
             raise HTTPException(503, "Gangguan simulasi sebelum commit. Coba lagi dengan kunci yang sama.")
-        deposit = get_deposit(db, deposit_id, actor)
         if deposit["status"] != "READY_CONFIRM" or deposit["revision"] != body.revision:
             raise HTTPException(409, "Ringkasan berubah. Periksa dan konfirmasi versi terbaru.")
         items = db.execute("SELECT * FROM items WHERE deposit_id=?", (deposit_id,)).fetchall()
@@ -615,8 +630,8 @@ def overview(actor=Depends(staff)):
             "cards_pending": db.execute("SELECT COUNT(*) FROM customers WHERE card_status='NOT_PRINTED'").fetchone()[0],
             "reviews": db.execute("SELECT COUNT(*) FROM items WHERE status='NEEDS_REVIEW'").fetchone()[0],
             "transactions": db.execute("SELECT COUNT(*) FROM transactions").fetchone()[0],
-            "total_grams": db.execute("SELECT COALESCE(SUM(total_grams),0) FROM transactions").fetchone()[0],
-            "total_amount": db.execute("SELECT COALESCE(SUM(total_amount),0) FROM transactions").fetchone()[0],
+            "total_grams": int(db.execute("SELECT COALESCE(SUM(total_grams),0) FROM transactions").fetchone()[0]),
+            "total_amount": int(db.execute("SELECT COALESCE(SUM(total_amount),0) FROM transactions").fetchone()[0]),
             "mode": "SIMULATION",
         }
 

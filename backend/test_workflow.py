@@ -1,18 +1,52 @@
 import importlib
 import os
+from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 
 @pytest.fixture
 def system(tmp_path, monkeypatch):
-    monkeypatch.setenv("SITARA_DB", str(tmp_path / "sitara.sqlite3"))
+    production_url = os.environ.get("DATABASE_URL", "").strip()
+    test_url = os.environ.get("SITARA_TEST_DATABASE_URL", "").strip() or production_url
+    if not production_url or not test_url:
+        pytest.fail("DATABASE_URL wajib diatur untuk workflow test PostgreSQL.", pytrace=False)
+
+    production = urlsplit(production_url)
+    test = urlsplit(test_url)
+    same_db = (test.hostname, test.path) == (production.hostname, production.path)
+    if test.hostname and test.hostname.endswith("pooler.supabase.com"):
+        test_ref = test.username.partition(".")[2] if test.username and test.username.startswith("postgres.") else None
+        production_ref = production.username.partition(".")[2] if production.username and production.username.startswith("postgres.") else None
+        if test_ref and production_ref and test_ref != production_ref:
+            same_db = False
+    if same_db:
+        query = parse_qs(test.query, keep_blank_values=True)
+        options = query.get("options", [""])[0]
+        if "search_path=sitara_test" not in options:
+            options = (options + " -csearch_path=sitara_test").strip()
+            query["options"] = [options]
+            test_url = urlunsplit((test.scheme, test.netloc, test.path, urlencode(query, doseq=True), test.fragment))
+        with psycopg.connect(production_url, autocommit=True, connect_timeout=10) as admin:
+            admin.execute('CREATE SCHEMA IF NOT EXISTS "sitara_test"')
+
+    monkeypatch.setenv("SITARA_TEST_DATABASE_URL", test_url)
+    monkeypatch.setenv("SITARA_TESTING", "1")
+    monkeypatch.setenv("SITARA_TEST_SCHEMA", "sitara_test" if same_db else "")
     monkeypatch.setenv("SITARA_STAFF_USER", "petugas_demo")
     monkeypatch.setenv("SITARA_STAFF_PASSWORD", "rahasia-demo-test")
     import db
     import main
-    db.DB_PATH = tmp_path / "sitara.sqlite3"
+    with db.connection() as conn:
+        schema = conn.execute("SELECT current_schema() AS schema").fetchone()["schema"]
+        assert schema == ("sitara_test" if same_db else "public")
+    db.migrate()
+    with db.connection() as conn:
+        conn.execute("TRUNCATE events,audit_events,wallet_ledger,transactions,reviews,items,captures,deposits,cards,auth_sessions,login_attempts,idempotency,registration_limits,customers,staff,categories CASCADE")
+        conn.execute("DELETE FROM simulation")
+        conn.execute("INSERT INTO simulation(id) VALUES(1)")
     with TestClient(main.app) as client:
         staff_login = client.post("/api/auth/staff/login", json={"username": "petugas_demo", "password": "rahasia-demo-test"})
         assert staff_login.status_code == 200, staff_login.text
@@ -36,6 +70,15 @@ def scenario(client, staff, **changes):
     current.update(changes)
     response = client.put("/api/staff/simulation", json=current, headers=staff)
     assert response.status_code == 200, response.text
+
+
+def test_categories_endpoint_iterates_postgres_cursor_and_maps_rows(system):
+    client, staff = system
+    response = client.get("/api/categories", headers=staff)
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    assert [row["label"] for row in rows] == ["Kertas demo", "Plastik demo"]
+    assert all({"id", "label", "price_per_kg", "active"} <= row.keys() for row in rows)
 
 
 def capture_item(client, auth, deposit_id, key):

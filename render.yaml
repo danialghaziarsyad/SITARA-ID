@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: SITARA-ID
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SITARA_STAFF_USER
+        value: otom
+      - key: SITARA_STAFF_PASSWORD
+        sync: false
+      - key: SITARA_ALLOWED_ORIGINS
+        value: https://sitara-id.onrender.com,https://sitara-id.web.app,https://sitara-id.firebaseapp.com

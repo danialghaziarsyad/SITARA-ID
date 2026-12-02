@@ -3,7 +3,6 @@ import hmac
 import json
 import os
 import secrets
-import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
