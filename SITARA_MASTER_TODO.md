@@ -67,7 +67,10 @@ SITARA master ini lebih baru daripada konteks awal yang menyebut SQLite sebagai 
 - **[ADA]** Route backend untuk registrasi, login, kategori, customer/card, deposit/capture/item/review/confirm/cancel/receipt, laporan, overview, devices, event SSE dan simulasi ditemukan di `backend/main.py`.
 - **[ADA]** Adapter DB PostgreSQL dan schema berada di `backend/db.py`; concurrency/idempotency protections dan ledger harus dipastikan kembali dengan workflow suite terbaru.
 - **[ADA — manual]** Startup lokal menetapkan staff `otom`; README/start script menyebut password demo `111111`. Jangan gunakan kredensial ini pada deployment publik.
-- **[KONFIRMASI]** Migration merge dan backup PostgreSQL sebelumnya dilaporkan selesai: 86 baris SQLite diimpor, 3 migration rows cocok, simulation row berbeda diarsipkan, total 119 row setelah migration, rerun dry-run 0 insert. Verifikasi ini berasal dari laporan eksekusi sebelumnya; jalankan kembali pemeriksaan baca-saja sebelum menyebut kondisi DB sekarang.
+- **[SELESAI — audit baca-saja 2 Desember 2026]** `public` berisi 19 tabel dan 125 row saat audit; 19 PK constraints, 12 FK constraints, 8 unique constraints, 2 check constraints, 28 indexes, 8 sequences; 0 unvalidated constraints dan 0 invalid/not-ready indexes; database size 13 MB. Tabel transaksi dan wallet ledger masing-masing 0 row pada saat query. Jumlah row dapat berubah dengan penggunaan aplikasi.
+- **[SELESAI — workflow/regression 2 Desember 2026]** `backend/test_db_cursor.py` + `backend/test_workflow.py`: 13 passed, 0 failed, 0 skipped dalam full rerun, 1 warning deprecation Starlette/httpx. Isolasi fixture melakukan assert `current_schema()` sebelum destructive setup; run tersebut menggunakan `sitara_test`. Satu full run sebelumnya mengalami koneksi pooler ditutup setelah beberapa tes; failing scenario lulus saat dijalankan sendiri dan full rerun berikutnya lulus. Catat flakiness koneksi sebagai risiko, bukan bug business logic yang terbukti.
+- Backend membuka psycopg connection per unit-of-work dan memakai Supabase shared pooler; tidak ada in-process pool. Untuk beban demo sekarang ini sederhana dan memadai, tetapi ukur latency/connection churn bila concurrency meningkat. Jangan menambah pool/infra tanpa data beban.
+- SQL aplikasi memakai parameter binding untuk nilai; interpolasi SQL yang terlihat berada pada migrator menggunakan nama tabel/kolom dari struktur sumber dan quoting identifier. Auth memakai scrypt; session disimpan sebagai token hash. Audit security lengkap/RLS/least privilege/credential rotation publik masih perlu sebelum data sungguhan.
 
 ## 4. UI/UX requirements
 
@@ -289,7 +292,7 @@ An AI developer should mark a row done only with reproducible evidence:
 3. **No firmware/bridge located:** no `.ino`/C/C++ source or `pyserial` dependency found in audited files. Firmware might be outside workspace. Hardware electrical/protocol specs are not final.
 4. **New load cell not calibrated:** hardware mode must stay unavailable; no conversion factor exists.
 5. **Model performance unknown:** metadata proves six labels and 224 input, not accuracy. No verified hold-out score/confusion matrix; ROI is static visual guide, not tracker.
-6. **Tests unresolved:** prior history reports 13 passing tests for a previous test DB setup. Subsequent migration to a single-project schema test isolation had a setup attempt with errors; final current run was not verifiable. Do not state suite passes until full current schema-guarded run.
+6. **Pooler reliability:** first full run on the current single-project `sitara_test` schema saw the Supabase pooler close connections during later workflow tests; the affected workflow passed alone and the full current-schema suite then passed 13/13. Keep an eye on connection stability and rerun suite if the provider restarts or pooler errors recur.
 7. **Hosted release unresolved:** Firebase deploy binding and current Render deployment have not been confirmed against latest config. `render.yaml`/Dockerfile are configuration, not deployment evidence.
 8. **Browser-hosted hardware:** public frontend cannot directly open a USB serial port attached to a different computer, and cloud Render cannot access operator laptop webcam/COM. A local authenticated bridge topology remains a design/integration blocker.
 9. **Repository/model mismatch to examine:** source `TEACHABLE MACHINE/` and `public/model/` both exist; compare checksums/model version to avoid serving stale/different export.
@@ -315,6 +318,7 @@ An AI developer should mark a row done only with reproducible evidence:
 - Read `.agents/skills/ui-ux-pro-max/SKILL.md` and inspected current React/Vite/FastAPI code/config/model metadata/assets.
 - Frontend production build passed in recent session; bundle emitted a large-chunk warning (~1.38 MB JS minified).
 - Local API health returned `ok` / `postgresql`; `/kiosk` and `/staff` returned HTTP 200 in recent session. This proves local app start + DB connectivity at that time, not complete workflow.
-- Latest full workflow test, public production reconciliation and hosted deployment were not verified during this document audit.
+- Latest full workflow/regression suite passed 13/13 using `sitara_test`; public schema inventory was read-only. No migration or production write was run in this audit.
+- Render/Firebase live deployment status remains unverified.
 - No firmware source file was found by workspace file inventory; do not infer the hardware itself is absent.
 - No secret values are included here.
