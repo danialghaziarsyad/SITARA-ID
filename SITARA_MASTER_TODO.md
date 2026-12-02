@@ -169,6 +169,7 @@ Tidak ada credential yang dicatat di dokumen ini. Jangan pernah commit URI, pass
 
 - `render.yaml`: service `SITARA-ID`, runtime Docker, free plan, health check `/api/health`; `DATABASE_URL` dan `SITARA_STAFF_PASSWORD` `sync:false`; staff username `otom`; CORS origin list mencakup Render/Firebase URLs.
 - `Dockerfile`: build Node 22 stage lalu Python 3.12 stage; app `uvicorn main:app`, port Render. Route `/api/health` ada pada backend source. **[ADA — konfigurasi]**; runtime deployment terbaru, environment secrets, dan cloud DB connection belum diverifikasi. Render API key tidak tersedia di environment kerja saat audit deployment.
+- Backend CORS defaults now include both Firebase Hosting origins and Render origin; `SITARA_ALLOWED_ORIGINS` can still explicitly override the defaults. Verify the deployed service after updating its source/runtime.
 - Verify Render env via secure dashboard/API; never put secrets in `render.yaml`. Deploy status/current commit/log/health needed.
 
 ### Supabase
@@ -252,8 +253,9 @@ Firebase/Render hosted site is HTTPS, so browser permission is possible. But web
 ### Phase 7 — Firebase + Render + Supabase deployment
 
 - [x] Set build-time `VITE_API_BASE_URL=https://sitara-id.onrender.com` in production env; current local build passed and emitted no localhost API origin.
-- [ ] Verify Firebase project binding, Hosting deploy, deployed bundle URL and client API routes with local port 8000 stopped.
-- [ ] Verify Render current service runtime, Docker image build, environment values (without exposing them), health check and current Git commit.
+- [x] Verify Firebase project binding, Hosting deploy, deployed bundle URL and client API routes with local port 8000 stopped: Hosting `/kiosk` and JS bundle returned HTTP 200; JS uses Render origin and no localhost API origin.
+- [ ] In Render Dashboard, update the existing `SITARA-ID` service source runtime to Docker (repository `danialghaziarsyad/SITARA-ID`, branch `main`, repository root; use `Dockerfile`), then deploy. Current live service still has stale API/OpenAPI (health 404; `/api/health` absent) after commit `7666dcf` was pushed, so auto-deploy did not update it. Render docs place this under service Settings → Build → Source → Edit; changing runtime triggers a deploy.
+- [ ] Verify Render environment keys `DATABASE_URL`, `SITARA_STAFF_PASSWORD`, and `SITARA_ALLOWED_ORIGINS` exist without exposing values; verify health check `/api/health`, current commit, and Supabase connection after deploy.
 - [ ] Set Render `DATABASE_URL` to Supabase URI privately; configure `SITARA_STAFF_PASSWORD` privately and strong; origin list exactly matches deployed origins.
 - [ ] Deploy backend, then build/deploy frontend with correct API URL; smoke test from actual Firebase URL: health, login, register test account, categories, create/cancel test deposit, no production financial data.
 - [ ] Confirm local AI browser permission on hosted site and document that AI runs on client/laptop.
@@ -294,7 +296,7 @@ An AI developer should mark a row done only with reproducible evidence:
 4. **New load cell not calibrated:** hardware mode must stay unavailable; no conversion factor exists.
 5. **Model performance unknown:** metadata proves six labels and 224 input, not accuracy. No verified hold-out score/confusion matrix; ROI is static visual guide, not tracker.
 6. **Pooler reliability:** first full run on the current single-project `sitara_test` schema saw the Supabase pooler close connections during later workflow tests; the affected workflow passed alone and the full current-schema suite then passed 13/13. Keep an eye on connection stability and rerun suite if the provider restarts or pooler errors recur.
-7. **Hosting mode:** Firebase production bundle now points to Render and contains no localhost API URL. Live Firebase `/kiosk` and JS bundle returned HTTP 200; local port 8000 was confirmed closed. Render `/api/health` still returns HTTP 404, so cloud-only app workflows are not yet operational/verified.
+7. **Hosting mode:** Firebase production bundle now points to Render and contains no localhost API URL. Live Firebase `/kiosk` and JS bundle returned HTTP 200; local port 8000 was confirmed closed. Render `/api/health` still returns HTTP 404 and its OpenAPI has no health route even after commit `7666dcf` was pushed; Render service runtime/source must be updated in its dashboard before cloud-only app workflows are operational.
 8. **Browser-hosted hardware:** public frontend cannot directly open a USB serial port attached to a different computer, and cloud Render cannot access operator laptop webcam/COM. A local authenticated bridge topology remains a design/integration blocker.
 9. **Repository/model mismatch to examine:** source `TEACHABLE MACHINE/` and `public/model/` both exist; compare checksums/model version to avoid serving stale/different export.
 10. **README/launch consistency:** verify `start-sitara.ps1` sets required `DATABASE_URL`, includes correct dependency path (PostgreSQL driver), seeds without destructive effects, and handles Python path containing spaces. Do not print database URI in logs.
@@ -320,6 +322,6 @@ An AI developer should mark a row done only with reproducible evidence:
 - Frontend production build passed in recent session; bundle emitted a large-chunk warning (~1.38 MB JS minified).
 - Local API health returned `ok` / `postgresql`; `/kiosk` and `/staff` returned HTTP 200 in recent session. This proves local app start + DB connectivity at that time, not complete workflow.
 - Latest full workflow/regression suite passed 13/13 using `sitara_test`; new AI capture regression passed 1/1 using `sitara_test`. Public schema inventory was read-only; no migration ran.
-- Firebase deploy completed to `https://sitara-id.web.app`; live `/kiosk` and JS bundle returned 200 and the JS contains Render API origin, not localhost. Local port 8000 was closed during verification. Live Render `/api/health` returned 404; cloud API, Supabase runtime connection, authentication and data workflows remain unverified and blocked on fixing/redeploying Render.
+- Firebase deploy completed to `https://sitara-id.web.app`; live `/kiosk` and JS bundle returned 200 and the JS contains Render API origin, not localhost. Local port 8000 was closed during verification. Commit `7666dcf` was pushed to `main`; live Render `/api/health` still returned 404 and `/openapi.json` lacks that route. Render runtime/source and deployment must be corrected from its dashboard. Cloud API, Supabase runtime connection, authentication and data workflows remain unverified.
 - No firmware source file was found by workspace file inventory; do not infer the hardware itself is absent.
 - No secret values are included here.
